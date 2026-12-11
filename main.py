@@ -2,20 +2,29 @@ import os
 import telebot
 from flask import Flask, request, abort
 
-# 1. Aquí va tu token. En Render lo configuraremos como variable de entorno.
 TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 bot = telebot.TeleBot(TOKEN, threaded=False)
 app = Flask(__name__)
 
-# 2. AQUÍ VA TU LÓGICA DE LIBROS
-# (Aquí debes pegar la función que ya tenías programada para detectar y borrar libros repetidos)
+# --- CONFIGURACIÓN AUTOMÁTICA DEL WEBHOOK ---
+@app.before_request
+def set_webhook_on_startup():
+    # Esto se ejecuta una sola vez, al arrancar el servidor
+    if not hasattr(app, 'webhook_set'):
+        host_url = os.getenv('RENDER_EXTERNAL_URL')
+        if host_url:
+            webhook_url = f"{host_url}/webhook"
+            bot.remove_webhook()
+            bot.set_webhook(url=webhook_url)
+            app.webhook_set = True
+
+# --- TU LÓGICA DE LIBROS (MANTÉN LA QUE YA TENÍAS) ---
 @bot.message_handler(content_types=['document'])
 def manejar_documentos(message):
-    # Tu código para guardar el archivo y borrar si está repetido va aquí.
-    # No lo borres, solo asegúrate de que esté dentro de esta función.
+    # AQUÍ PEGA TU CÓDIGO DE DETECTAR Y BORRAR LIBROS REPETIDOS
     pass 
 
-# 3. La "puerta" por donde Telegram enviará los mensajes
+# --- RUTAS DEL SERVIDOR ---
 @app.route('/webhook', methods=['POST'])
 def webhook():
     if request.headers.get('content-type') == 'application/json':
@@ -26,19 +35,6 @@ def webhook():
     else:
         abort(403)
 
-# 4. Una página de prueba para saber si el servidor está vivo
-@app.route('/')
+@app.route('/', methods=['GET'])
 def health():
-    return "Bot funcionando", 200
-
-# 5. La "orden" que le da la dirección a Telegram
-@app.route('/set_webhook')
-def set_webhook():
-    host_url = os.getenv('RENDER_EXTERNAL_URL')
-    if host_url:
-        webhook_url = f"{host_url}/webhook"
-        bot.remove_webhook()
-        success = bot.set_webhook(url=webhook_url)
-        if success:
-            return f"Webhook configurado exitosamente en: {webhook_url}", 200
-    return "Error", 500
+    return "Bot funcionando y Webhook configurado automáticamente", 200
