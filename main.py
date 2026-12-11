@@ -1,49 +1,44 @@
-import telebot
 import os
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import telebot
+from flask import Flask, request, abort
 
-BOT_TOKEN = os.environ.get('BOT_TOKEN')
-bot = telebot.TeleBot(BOT_TOKEN)
+# 1. Aquí va tu token. En Render lo configuraremos como variable de entorno.
+TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+bot = telebot.TeleBot(TOKEN, threaded=False)
+app = Flask(__name__)
 
-seen_files = {}
+# 2. AQUÍ VA TU LÓGICA DE LIBROS
+# (Aquí debes pegar la función que ya tenías programada para detectar y borrar libros repetidos)
+@bot.message_handler(content_types=['document'])
+def manejar_documentos(message):
+    # Tu código para guardar el archivo y borrar si está repetido va aquí.
+    # No lo borres, solo asegúrate de que esté dentro de esta función.
+    pass 
 
-# Esto detecta cualquier cosa que no sea texto (documentos, fotos, videos, etc.)
-@bot.message_handler(content_types=['document', 'video', 'audio', 'photo', 'voice'])
-def handle_document(message):
-    chat_id = message.chat.id
-    if chat_id not in seen_files:
-        seen_files[chat_id] = {}
-
-    # Intenta obtener el ID del archivo dependiendo de lo que sea
-    file_unique_id = None
-    if message.document:
-        file_unique_id = message.document.file_unique_id
-    elif message.video:
-        file_unique_id = message.video.file_unique_id
-    elif message.audio:
-        file_unique_id = message.audio.file_unique_id
-    elif message.photo:
-        file_unique_id = message.photo[-1].file_unique_id # La foto más grande
-    elif message.voice:
-        file_unique_id = message.voice.file_unique_id
-
-    if file_unique_id in seen_files[chat_id]:
-        try:
-            bot.delete_message(chat_id, message.message_id)
-            bot.send_message(chat_id, f"⚠️ Oye {message.from_user.first_name}, este archivo ya estaba en el grupo. Lo he borrado para no repetir.", reply_to_message_id=seen_files[chat_id][file_unique_id])
-        except Exception as e:
-            print(f"No se pudo borrar: {e}")
+# 3. La "puerta" por donde Telegram enviará los mensajes
+@app.route('/webhook', methods=['POST'])
+def webhook():
+    if request.headers.get('content-type') == 'application/json':
+        json_string = request.get_data().decode('utf-8')
+        update = telebot.types.Update.de_json(json_string)
+        bot.process_new_updates([update])
+        return '', 200
     else:
-        seen_files[chat_id][file_unique_id] = message.message_id
+        abort(403)
 
-def keep_alive():
-    server = HTTPServer(('0.0.0.0', 8080), BaseHTTPRequestHandler)
-    thread = threading.Thread(target=server.serve_forever)
-    thread.daemon = True
-    thread.start()
+# 4. Una página de prueba para saber si el servidor está vivo
+@app.route('/')
+def health():
+    return "Bot funcionando", 200
 
-keep_alive()
-
-print("Bot encendido y vigilando archivos...")
-bot.infinity_polling()
+# 5. La "orden" que le da la dirección a Telegram
+@app.route('/set_webhook')
+def set_webhook():
+    host_url = os.getenv('RENDER_EXTERNAL_URL')
+    if host_url:
+        webhook_url = f"{host_url}/webhook"
+        bot.remove_webhook()
+        success = bot.set_webhook(url=webhook_url)
+        if success:
+            return f"Webhook configurado exitosamente en: {webhook_url}", 200
+    return "Error", 500
