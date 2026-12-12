@@ -6,7 +6,7 @@ TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 bot = telebot.TeleBot(TOKEN, threaded=False)
 app = Flask(__name__)
 
-# Aquí guardaremos los nombres de los libros en la memoria del servidor
+# Aquí guardaremos los IDs únicos de los archivos
 libros_vistos = set()
 
 host_url = os.getenv('RENDER_EXTERNAL_URL')
@@ -18,17 +18,19 @@ if host_url:
 @bot.message_handler(content_types=['document'])
 def manejar_documentos(message):
     try:
+        # Usamos el file_unique_id (el código único del archivo en Telegram)
+        file_id = message.document.file_unique_id
         nombre_libro = message.document.file_name
         chat_id = message.chat.id
         message_id = message.message_id
 
-        if nombre_libro in libros_vistos:
-            # Si el libro ya está en la lista, lo borra
+        if file_id in libros_vistos:
+            # Si el ID ya está en la lista, es un duplicado exacto
             bot.delete_message(chat_id, message_id)
             print(f"Libro repetido borrado: {nombre_libro}")
         else:
-            # Si es nuevo, lo agrega a la lista
-            libros_vistos.add(nombre_libro)
+            # Si el ID es nuevo, lo guarda en la lista
+            libros_vistos.add(file_id)
             print(f"Libro nuevo guardado: {nombre_libro}")
 
     except Exception as e:
