@@ -1,4 +1,5 @@
 import os
+import threading
 import telebot
 from flask import Flask, request, abort
 
@@ -6,8 +7,11 @@ TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 bot = telebot.TeleBot(TOKEN, threaded=False)
 app = Flask(__name__)
 
-# Guardaremos una "huella" única: nombre + tamaño
-libros_vistos = set()
+# Huella completa: file_unique_id + nombre + tamaño + mime_type
+huellas_vistas = set()
+
+# Candado para procesar un archivo a la vez y no mezclar ráfagas
+lock = threading.Lock()
 
 host_url = os.getenv('RENDER_EXTERNAL_URL')
 if host_url:
@@ -18,26 +22,28 @@ if host_url:
 @bot.message_handler(content_types=['document'])
 def manejar_documentos(message):
     try:
-        nombre_libro = message.document.file_name
-        tamano = message.document.file_size
+        doc = message.document
+        nombre = doc.file_name or "sin_nombre"
+        tamano = doc.file_size or 0
+        mime = doc.mime_type or "desconocido"
+        uid = doc.file_unique_id or "sin_uid"
 
-        # Creamos la huella única combinando nombre y tamaño
-        huella = f"{nombre_libro}_{tamano}"
+        # Huella completa: si cambia extensión, MIME, tamaño o uid, es otro archivo
+        huella = f"{uid}|{nombre}|{tamano}|{mime}"
 
         chat_id = message.chat.id
         message_id = message.message_id
 
-        if huella in libros_vistos:
-            # Si la huella ya existe, es exactamente el mismo archivo
-            bot.delete_message(chat_id, message_id)
-            print(f"Libro repetido borrado: {nombre_libro}")
-        else:
-            # Si es nuevo, lo guarda
-            libros_vistos.add(huella)
-            print(f"Libro nuevo guardado: {nombre_libro}")
+        with lock:
+            if huella in huellas_vistas:
+                bot.delete_message(chat_id, message_id)
+                print(f"BORRADO duplicado exacto: {nombre} ({mime}, {tamano} bytes)")
+            else:
+                huellas_vistas.add(huella)
+                print(f"GUARDADO nuevo: {nombre} ({mime}, {tamano} bytes)")
 
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"Error en manejar_documentos: {e}")
 
 @app.route('/webhook', methods=['POST'])
 def webhook():
